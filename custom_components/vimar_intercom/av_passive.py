@@ -88,6 +88,10 @@ async def subscribe(is_live: Callable[[], bool], on_live: Callable[[], None]) ->
                     "-c:v", "libx264", "-preset", "ultrafast", "-tune", "zerolatency",
                     "-profile:v", "baseline", "-g", str(FPS), "-keyint_min", str(FPS),
                     "-sc_threshold", "0",
+                    # One slice per frame: zerolatency cuts a frame into one slice per
+                    # thread, and Scrypted counts each slice of a live keyframe as a
+                    # keyframe (interval 1 s -> 0.2 s, "Unable to find sync frame").
+                    "-threads", "1",
                     "-c:a", "aac", "-ar", "48000", "-b:a", "32k",
                     "-f", "mpegts", "-muxdelay", "0", "-muxpreload", "0", "-flush_packets", "1",
                     "pipe:1",

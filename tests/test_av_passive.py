@@ -50,6 +50,31 @@ def test_encoder_condiviso_nasce_col_primo_client_e_muore_con_l_ultimo():
     asyncio.run(asyncio.wait_for(run(), 30))
 
 
+@needs_ffmpeg
+def test_a_keyframe_is_one_slice():
+    """Scrypted's rebroadcast takes every IDR slice for a keyframe: with one slice per
+    encoder thread its keyframe interval fell from 1 s to 0.2 s during live video and
+    the Echo Show started between keyframes ("Unable to find sync frame")."""
+    async def run():
+        q = await av_passive.subscribe(lambda: False, lambda: None)
+        ts = b""
+        try:
+            while len(ts) < 60_000:  # about 4 s of standby
+                ts += await asyncio.wait_for(q.get(), 10)
+        finally:
+            await av_passive.unsubscribe(q)
+        return ts
+
+    ts = asyncio.run(asyncio.wait_for(run(), 60))
+    es = b""  # the video PID's payload, TS headers and adaptation fields removed
+    for i in range(0, len(ts) - 187, 188):
+        p = ts[i:i + 188]
+        if p[0] == 0x47 and ((p[1] & 0x1F) << 8 | p[2]) == 0x100 and p[3] & 0x10:
+            es += p[5 + p[4]:] if p[3] & 0x20 else p[4:]
+    assert es.count(b"\x00\x00\x01\x67") >= 2, "no keyframes in the stream"
+    assert es.count(b"\x00\x00\x01\x65") <= es.count(b"\x00\x00\x01\x67")  # the cut may drop the last IDR
+
+
 class _FakeEnc:
     """Encoder finto: registra il kill, niente ffmpeg vero."""
     returncode = None
